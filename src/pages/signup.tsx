@@ -18,10 +18,33 @@ export default function Signup() {
     const router = useRouter()
 
     const handleSignup = async () => {
+        const emailIssue = (() => {
+            const e = email.trim().toLowerCase()
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return "Please enter a valid email address"
+            const domain = e.split("@")[1] || ""
+            const commonDomainFixes: Record<string, string> = {
+                "gmil.com": "gmail.com",
+                "gmai.com": "gmail.com",
+                "gmal.com": "gmail.com",
+                "gmaill.com": "gmail.com",
+                "hotnail.com": "hotmail.com",
+                "yaho.com": "yahoo.com",
+            }
+            if (commonDomainFixes[domain]) {
+                return `Email domain looks wrong. Did you mean ${commonDomainFixes[domain]}?`
+            }
+            return null
+        })()
+
         if (!username || !email || !password || !confirmPassword) {
             toast.error("Please fill in all fields", {
                 position: "bottom-right"
             })
+            return
+        }
+
+        if (emailIssue) {
+            toast.error(emailIssue, { position: "bottom-right" })
             return
         }
 
@@ -43,7 +66,7 @@ export default function Signup() {
         try {
             const response = await axios.post('http://localhost:8080/api/signup', {
                 username,
-                email,
+                email: email.trim(),
                 password
             })
 

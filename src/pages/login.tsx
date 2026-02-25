@@ -16,10 +16,35 @@ export default function Login() {
     const router = useRouter()
 
 const handleLogin = async () => {
+    const emailIssue = (() => {
+        const value = username.trim()
+        if (!value.includes("@")) return null
+        const e = value.toLowerCase()
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return "Please enter a valid email address"
+        const domain = e.split("@")[1] || ""
+        const commonDomainFixes: Record<string, string> = {
+            "gmil.com": "gmail.com",
+            "gmai.com": "gmail.com",
+            "gmal.com": "gmail.com",
+            "gmaill.com": "gmail.com",
+            "hotnail.com": "hotmail.com",
+            "yaho.com": "yahoo.com",
+        }
+        if (commonDomainFixes[domain]) {
+            return `Email domain looks wrong. Did you mean ${commonDomainFixes[domain]}?`
+        }
+        return null
+    })()
+
     if (!username || !password) {
         toast.error("Please fill in all fields", {
             position: "bottom-right"
         })
+        return
+    }
+
+    if (emailIssue) {
+        toast.error(emailIssue, { position: "bottom-right" })
         return
     }
 

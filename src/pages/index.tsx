@@ -46,7 +46,8 @@ export default function Component() {
     { label: "vomiting", value: "vomiting" },
     { label: "fatigue", value: "fatigue" },
     { label: "cough", value: "cough" },
-    { label: "high_fever", value: "high_fever" }
+    { label: "high_fever", value: "high_fever" },
+    { label: "teeth_problem", value: "dental_issue" },
   ]
 
   useEffect(() => {
@@ -72,37 +73,132 @@ export default function Component() {
   const handleDownloadReceipt = () => {
     if (!result) return
 
-    const receiptContent = `
-MEDICAL RECEIPT
-============================
+    const escapeHtml = (value: string) =>
+      value
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;")
 
-Receipt ID: ${receiptId}
-Date: ${currentTime}
-Patient: ${user?.username}
+    const patientName = user?.username ? escapeHtml(user.username) : ""
+    const safeReceiptId = escapeHtml(receiptId)
+    const safeTime = escapeHtml(currentTime)
+    const safeDiagnosis = escapeHtml(result)
 
-Symptoms:
-${lastPredictionSymptoms.map((s) => `• ${s.label.replace(/_/g, " ")}`).join("\n")}
+    const symptomsHtml = lastPredictionSymptoms
+      .map((s) => `<li>${escapeHtml(s.label.replace(/_/g, " "))}</li>`)
+      .join("")
 
-Diagnosis:
-${result}
+    const testsHtml = recommendedTests
+      .map((t) => `<li>${escapeHtml(t)}</li>`)
+      .join("")
 
-Recommended Tests:
-${recommendedTests.map((t) => `• ${t}`).join("\n")}
-`
+    const receiptHtml = `<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Medical Report - ${safeReceiptId}</title>
+    <style>
+      :root { --ink:#111827; --muted:#6b7280; --line:#e5e7eb; --brand:#2563eb; }
+      * { box-sizing: border-box; }
+      body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: var(--ink); background: #f3f4f6; }
+      .page { max-width: 900px; margin: 24px auto; background: #fff; border: 1px solid var(--line); }
+      .header { padding: 18px 22px; border-bottom: 2px solid var(--brand); display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
+      .lab { line-height: 1.2; }
+      .lab h1 { margin: 0; font-size: 22px; letter-spacing: .4px; }
+      .lab .sub { margin-top: 4px; color: var(--muted); font-size: 12px; }
+      .contact { text-align: right; color: var(--muted); font-size: 12px; }
+      .content { padding: 18px 22px; }
+      .grid { display:grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; }
+      .kv { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+      .k { color: var(--muted); font-size: 12px; }
+      .v { margin-top: 4px; font-weight: 600; }
+      h2 { margin: 18px 0 8px; font-size: 16px; }
+      ul { margin: 6px 0 0; padding-left: 18px; }
+      .footer { padding: 18px 22px; border-top: 1px solid var(--line); display:flex; justify-content:space-between; align-items:flex-end; gap:16px; }
+      .note { color: var(--muted); font-size: 12px; }
+      .stamp {
+        width: 170px;
+        height: 120px;
+        border: 3px solid #16a34a;
+        border-radius: 12px;
+        color: #16a34a;
+        display:flex;
+        align-items:center;
+        justify-content:center;
+        text-align:center;
+        font-weight: 800;
+        transform: rotate(-8deg);
+        opacity: .95;
+      }
+      .stamp small { display:block; font-weight:700; margin-top:6px; }
+      @media print {
+        body { background:#fff; }
+        .page { margin: 0; border: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <div class="header">
+        <div class="lab">
+          <h1>DRLOGY PATHOLOGY LAB</h1>
+          <div class="sub">Accurate | Caring | Instant</div>
+        </div>
+        <div class="contact">
+          <div>Phone: 0123456789 / 0912345678</div>
+          <div>Email: drlogypathlab@drlogy.com</div>
+          <div>www.drlogy.com</div>
+        </div>
+      </div>
 
-    const blob = new Blob([receiptContent], { type: "text/plain" })
+      <div class="content">
+        <div class="grid">
+          <div class="kv"><div class="k">Report / Receipt ID</div><div class="v">${safeReceiptId}</div></div>
+          <div class="kv"><div class="k">Date &amp; Time</div><div class="v">${safeTime}</div></div>
+          <div class="kv"><div class="k">Patient</div><div class="v">${patientName}</div></div>
+          <div class="kv"><div class="k">Type</div><div class="v">Disease Prediction Report</div></div>
+        </div>
+
+        <h2>Symptoms</h2>
+        <ul>${symptomsHtml}</ul>
+
+        <h2>Diagnosis</h2>
+        <div class="kv"><div class="v" style="color:#b91c1c">${safeDiagnosis}</div></div>
+
+        <h2>Recommended Tests</h2>
+        <ul>${testsHtml}</ul>
+      </div>
+
+      <div class="footer">
+        <div class="note">
+          This is a computer generated report for reference only.<br />
+          Please consult a doctor for medical advice.
+        </div>
+        <div class="stamp">
+          LAB STAMP
+          <small>DRLOGY PATHOLOGY LAB</small>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>`
+
+    const blob = new Blob([receiptHtml], { type: "text/html" })
     const url = URL.createObjectURL(blob)
 
     const a = document.createElement("a")
     a.href = url
-    a.download = `receipt-${receiptId}.txt`
+    a.download = `report-${receiptId}.html`
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
 
     URL.revokeObjectURL(url)
 
-    toast.success("Receipt downloaded successfully")
+    toast.success("Report downloaded successfully")
   }
 
   const handleSubmit = async () => {
@@ -132,10 +228,10 @@ ${recommendedTests.map((t) => `• ${t}`).join("\n")}
       }
 
       setPrevgen([newItem, ...prevgen])
-      setSelected([])
+      setSelected([]) 
 
       toast.success("Prediction Successful 🎉")
-    } catch (error) {
+        } catch (error) {
       toast.error("Prediction failed")
     } finally {
       setLoading(false)

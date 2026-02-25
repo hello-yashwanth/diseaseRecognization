@@ -13,9 +13,9 @@ try:
     client = MongoClient(MONGODB_URI)
     # Test the connection
     client.admin.command('ping')
-    print("✅ Successfully connected to MongoDB!")
+    print("[OK] Successfully connected to MongoDB!")
 except Exception as e:
-    print(f"❌ Failed to connect to MongoDB: {e}")
+    print(f"[ERROR] Failed to connect to MongoDB: {e}")
     client = None
 
 # Get database

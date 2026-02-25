@@ -3,7 +3,11 @@ from flask_cors import CORS
 import pandas as pd
 import numpy as np
 import pickle
+import re
+import os
 from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.preprocessing import LabelEncoder
 from datetime import datetime
 from db import users, predictions
 
@@ -11,7 +15,12 @@ from db import users, predictions
 # -----------------------------
 # Load Dataset
 # -----------------------------
-data = pd.read_csv('./Training.csv')
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+TRAINING_CSV_PATH = os.path.join(BASE_DIR, 'Training.csv')
+MODEL_PATH = os.path.join(BASE_DIR, 'Multiple_disease_prediction_rf.pkl')
+MODEL_COMPAT_PATH = os.path.join(BASE_DIR, 'Multiple_disease_prediction_rf_py312.pkl')
+
+data = pd.read_csv(TRAINING_CSV_PATH)
 
 # Drop unwanted column
 if 'Unnamed: 133' in data.columns:
@@ -33,17 +42,62 @@ dict1 = {
     'Urinary tract infection':38,'Psoriasis':39,'Impetigo':40
 }
 
-data.replace({'prognosis': dict1}, inplace=True)
-
 X = data.iloc[:, :-1].values
-Y = data.iloc[:, -1].values
+
+# Encode target labels safely (prevents sklearn "continuous/unknown" label errors)
+_prognosis_raw = data.iloc[:, -1].astype(str)
+_mapped = _prognosis_raw.map(dict1)
+
+if _mapped.isna().any():
+    # Fallback if dataset contains labels not present in dict1
+    _label_encoder = LabelEncoder()
+    Y = _label_encoder.fit_transform(_prognosis_raw).astype(int)
+    predict_ans = {i: label for i, label in enumerate(_label_encoder.classes_)}
+else:
+    Y = _mapped.astype(int).values
+    # Reverse disease mapping
+    predict_ans = {v: k for k, v in dict1.items()}
 
 x_train, x_dev, y_train, y_dev = train_test_split(
     X, Y, test_size=0.3, random_state=42
 )
 
-# Load trained model
-model = pickle.load(open('./Multiple_disease_prediction_rf.pkl', 'rb'))
+def load_or_train_model():
+    # 1) Try load original pickle (may fail on newer sklearn / py3.12)
+    try:
+        with open(MODEL_PATH, 'rb') as f:
+            return pickle.load(f)
+    except Exception as e:
+        print("Model load failed, will try fallback. Reason:", str(e))
+
+    # 2) Try load a previously re-saved compatible pickle
+    try:
+        with open(MODEL_COMPAT_PATH, 'rb') as f:
+            return pickle.load(f)
+    except Exception:
+        pass
+
+    # 3) Train a new compatible model using current sklearn
+    print("Training a new model for this environment...")
+    clf = RandomForestClassifier(
+        n_estimators=200,
+        random_state=42,
+        n_jobs=-1
+    )
+    clf.fit(x_train, y_train)
+
+    try:
+        with open(MODEL_COMPAT_PATH, 'wb') as f:
+            pickle.dump(clf, f)
+        print("Saved compatible model to:", MODEL_COMPAT_PATH)
+    except Exception as save_err:
+        print("Warning: could not save compatible model:", str(save_err))
+
+    return clf
+
+
+# Load trained model (or train if incompatible)
+model = load_or_train_model()
 
 # -----------------------------
 # Flask App Setup
@@ -57,7 +111,7 @@ CORS(app, resources={r"/*": {"origins": "*"}})
 columns_dict = {col: idx for idx, col in enumerate(data.columns[:-1])}
 
 # Reverse disease mapping
-predict_ans = {v: k for k, v in dict1.items()}
+# predict_ans is set above based on encoding strategy
 
 # -----------------------------
 # Test Recommendations
@@ -126,6 +180,29 @@ def generate_input(selected_options):
     return new_input
 
 
+def validate_email(email):
+    if not email:
+        return "Email is required"
+
+    e = email.strip().lower()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", e):
+        return "Invalid email address"
+
+    domain = e.split("@", 1)[1]
+    common_domain_fixes = {
+        "gmil.com": "gmail.com",
+        "gmai.com": "gmail.com",
+        "gmal.com": "gmail.com",
+        "gmaill.com": "gmail.com",
+        "hotnail.com": "hotmail.com",
+        "yaho.com": "yahoo.com",
+    }
+    if domain in common_domain_fixes:
+        return f"Email domain looks wrong. Did you mean {common_domain_fixes[domain]}?"
+
+    return None
+
+
 
 
 # -----------------------------
@@ -183,12 +260,16 @@ def signup():
         if not username or not email or not password:
             return jsonify({'error': 'All fields required'}), 400
 
+        email_issue = validate_email(email)
+        if email_issue:
+            return jsonify({'error': email_issue}), 400
+
         if users.find_one({'username': username}):
             return jsonify({'error': 'Username already exists'}), 400
 
         new_user = {
             'username': username,
-            'email': email,
+            'email': email.strip().lower(),
             'password': password,
             'created_at': datetime.now()
         }
